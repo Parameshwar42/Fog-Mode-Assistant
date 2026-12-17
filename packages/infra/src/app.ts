@@ -6,6 +6,6 @@ const app = new cdk.App();
 new FogModStack(app, 'FogModStack', {
   env: {
     account: process.env.CDK_DEFAULT_ACCOUNT,
-    region: process.env.CDK_DEFAULT_REGION || 'ap-south-1',
+    region: process.env.CDK_DEFAULT_REGION || 'ap-southeast-2',
   },
 });
