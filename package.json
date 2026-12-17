@@ -1,0 +1,18 @@
+{
+  "name": "fogmod",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fog Mode - Connection Risk & Patchy Telemetry Alert Engine for Winter Rail Travel on AWS",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=@fogmod/core && npm run build --workspace=@fogmod/lambdas && npm run build --workspace=@fogmod/web",
+    "test": "npm test --workspace=@fogmod/core",
+    "dev:api": "npm run dev --workspace=@fogmod/lambdas",
+    "dev:web": "npm run dev --workspace=@fogmod/web",
+    "synth": "npm run synth --workspace=@fogmod/infra",
+    "deploy": "npm run build --workspace=@fogmod/core && npm run bundle --workspace=@fogmod/lambdas && npm run deploy --workspace=@fogmod/infra"
+  }
+}
