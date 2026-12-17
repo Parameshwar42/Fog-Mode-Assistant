@@ -8,6 +8,7 @@ import type {
 } from '@fogmod/core';
 
 export type DemoScenarioId =
+  | 'reset_baseline'
   | 'dense_fog_delay'
   | 'telemetry_blackout_35m'
   | 'platform_swap_far'

@@ -1,35 +1,70 @@
-import { useState } from 'react';
-import type { FogSeverity, Journey, TelemetryObservation } from '@fogmod/core';
+import { useEffect, useRef, useState } from 'react';
+import {
+  formatIstTime,
+  type FogSeverity,
+  type Journey,
+  type TelemetryObservation,
+} from '@fogmod/core';
 import {
   AlertTriangle,
-  Bell,
   CloudFog,
-  Footprints,
+  Play,
   Radio,
   RefreshCw,
   ShieldCheck,
   Shuffle,
+  Square,
   TrainFront,
 } from 'lucide-react';
 import type { DemoScenarioId } from '../api';
+import { AwsPipelineInspector } from './AwsPipelineInspector';
+import { PlatformTransferMap } from './PlatformTransferMap';
+import { UncertaintyTimeline } from './UncertaintyTimeline';
 
 interface RiskCockpitProps {
   journey: Journey;
+  backendMode: 'aws' | 'local' | 'offline';
   busy: boolean;
   onSimulate: (scenario: DemoScenarioId) => Promise<void>;
   onSendTelemetry: (obs: TelemetryObservation) => Promise<void>;
   onEvaluateNow: () => Promise<void>;
 }
 
-function fmtTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+const REPLAY_STEPS: Array<{
+  label: string;
+  scenario: DemoScenarioId;
+  caption: string;
+}> = [
+  {
+    label: '1. Clean Baseline',
+    scenario: 'reset_baseline',
+    caption: 'Same-island PF 4 -> PF 5, +5m minor delay (MONITORING)',
+  },
+  {
+    label: '2. 35m Fog Blackout',
+    scenario: 'telemetry_blackout_35m',
+    caption: 'Feed goes silent in severe fog -> uncertainty cone widens -> WATCH heads-up',
+  },
+  {
+    label: '3. Stale Old Packet',
+    scenario: 'out_of_order_packet',
+    caption: 'Old packet from 2h ago rejected cleanly without regressing state',
+  },
+  {
+    label: '4. Distant PF Swap',
+    scenario: 'platform_swap_far',
+    caption: 'Leg 2 moves across Foot-Over-Bridge -> transfer time jumps',
+  },
+  {
+    label: '5. Dense Fog Spike',
+    scenario: 'dense_fog_delay',
+    caption: '+34m fog delay -> AT_RISK + Amazon SNS email + Next Trains!',
+  },
+];
 
 export function RiskCockpit({
   journey,
+  backendMode,
   busy,
   onSimulate,
   onSendTelemetry,
@@ -42,10 +77,48 @@ export function RiskCockpit({
   const [customPf, setCustomPf] = useState('4');
   const [customConf, setCustomConf] = useState(0.75);
 
+  const [replayIndex, setReplayIndex] = useState<number | null>(null);
+  const replayTimerRef = useRef<number | null>(null);
+  const simulateRef = useRef(onSimulate);
+  simulateRef.current = onSimulate;
+
+  useEffect(() => {
+    return () => {
+      if (replayTimerRef.current !== null) {
+        window.clearTimeout(replayTimerRef.current);
+      }
+    };
+  }, []);
+
+  function stopReplay() {
+    if (replayTimerRef.current !== null) {
+      window.clearTimeout(replayTimerRef.current);
+      replayTimerRef.current = null;
+    }
+    setReplayIndex(null);
+  }
+
+  async function runReplayStep(idx: number) {
+    if (idx >= REPLAY_STEPS.length) {
+      setReplayIndex(null);
+      return;
+    }
+    setReplayIndex(idx);
+    await simulateRef.current(REPLAY_STEPS[idx].scenario);
+    replayTimerRef.current = window.setTimeout(() => {
+      void runReplayStep(idx + 1);
+    }, 5500);
+  }
+
+  function startReplay() {
+    stopReplay();
+    void runReplayStep(0);
+  }
+
   if (!ev) {
     return (
       <div className="card">
-        <p className="muted">No evaluation snapshot yet. Click Evaluate Now.</p>
+        <p className="muted">No evaluation snapshot yet. Click Re-evaluate Now.</p>
       </div>
     );
   }
@@ -80,9 +153,8 @@ export function RiskCockpit({
             <span className="tag">
               {journey.leg1.fromStation} → {journey.transferStation} → {journey.leg2.toStation}
             </span>
-            <span className="tag">
-              {journey.mobilityProfile.replace('_', ' ')}
-            </span>
+            <span className="tag">{journey.mobilityProfile.replace('_', ' ')}</span>
+            <span className="tag">Fog: {ev.fogSeverity.toUpperCase()}</span>
           </div>
           <h2 style={{ margin: '10px 0 4px', fontSize: '1.2rem' }}>
             {journey.leg1.trainNumber} {journey.leg1.trainName} ➔ {journey.leg2.trainNumber}{' '}
@@ -98,16 +170,45 @@ export function RiskCockpit({
             Connection Miss Risk
           </div>
           <div className="prob-value">{missPct}%</div>
-          <button
-            className="btn"
-            style={{ marginTop: 8 }}
-            onClick={onEvaluateNow}
-            disabled={busy}
-          >
-            <RefreshCw size={14} /> Re-evaluate Now
-          </button>
+          <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
+            {replayIndex === null ? (
+              <button className="btn btn-primary" onClick={startReplay} disabled={busy}>
+                <Play size={14} /> 30s Live Replay
+              </button>
+            ) : (
+              <button className="btn btn-danger" onClick={stopReplay}>
+                <Square size={14} /> Stop Replay
+              </button>
+            )}
+            <button className="btn" onClick={onEvaluateNow} disabled={busy}>
+              <RefreshCw size={14} /> Re-evaluate
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* 30-Second Replay Progress Bar */}
+      {replayIndex !== null && (
+        <div className="replay-banner">
+          <div className="alt-row-top">
+            <strong>
+              Live Fog Replay — Step {replayIndex + 1} / {REPLAY_STEPS.length}:{' '}
+              {REPLAY_STEPS[replayIndex].label}
+            </strong>
+            <span className="tag">{REPLAY_STEPS[replayIndex].caption}</span>
+          </div>
+          <div className="replay-steps">
+            {REPLAY_STEPS.map((s, i) => (
+              <div
+                key={s.label}
+                className={`replay-step ${i === replayIndex ? 'active' : i < replayIndex ? 'done' : ''}`}
+              >
+                {s.label}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 4 Core KPIs */}
       <div className="metrics-grid">
@@ -115,15 +216,13 @@ export function RiskCockpit({
           <div className="metric-label">Expected Margin</div>
           <div className="metric-val">{ev.marginMinutes.expected} min</div>
           <div className="metric-sub">
-            Worst-case: {ev.marginMinutes.pessimistic} min • Best: {ev.marginMinutes.optimistic} min
+            Worst-case: {ev.marginMinutes.pessimistic}m • Best: {ev.marginMinutes.optimistic}m
           </div>
         </div>
 
         <div className="metric-card">
           <div className="metric-label">Platform Transfer ({journey.transferStation})</div>
-          <div className="metric-val">
-            {ev.transferEstimate.expectedMinutes} min
-          </div>
+          <div className="metric-val">{ev.transferEstimate.expectedMinutes} min</div>
           <div className="metric-sub">
             PF {ev.transferEstimate.breakdown.leg1Platform ?? '?'} → PF{' '}
             {ev.transferEstimate.breakdown.leg2Platform ?? '?'} (p90: {ev.transferEstimate.p90Minutes}m)
@@ -142,59 +241,39 @@ export function RiskCockpit({
         </div>
 
         <div className="metric-card">
-          <div className="metric-label">SNS Dispatch Status</div>
+          <div className="metric-label">SNS Alert Status</div>
           <div className="metric-val">{ev.notificationType.replace(/_/g, ' ')}</div>
-          <div className="metric-sub">
-            Total alerts sent: {journey.alertHistory.length}
-          </div>
+          <div className="metric-sub">Alerts dispatched: {journey.alertHistory.length}</div>
         </div>
       </div>
 
-      {/* Uncertainty Cone & Transfer Timeline */}
-      <div className="timeline-track">
-        <div className="card-title" style={{ marginBottom: 6 }}>
+      {/* SVG Uncertainty Cone Timeline */}
+      <UncertaintyTimeline
+        evaluation={ev}
+        transferStation={journey.transferStation}
+        leg2TrainNumber={journey.leg2.trainNumber}
+      />
+
+      {/* Station Platform Transfer Map */}
+      <div style={{ marginTop: 16 }}>
+        <PlatformTransferMap
+          stationCode={journey.transferStation}
+          transferEstimate={ev.transferEstimate}
+          mobilityProfile={journey.mobilityProfile}
+        />
+      </div>
+
+      {/* Diagnostic Factors */}
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="card-title">
           <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <CloudFog size={16} /> Patchy Arrival Uncertainty &amp; Platform Transfer Window
+            <CloudFog size={16} /> Risk Engine Reasoning (IST)
           </span>
-          <span className="tag">Fog: {ev.fogSeverity.toUpperCase()}</span>
+          <span className="tag">Evaluated {formatIstTime(ev.evaluatedAt)}</span>
         </div>
-
-        <div className="cone-bar">
-          <div className="cone-step">
-            <small>Scheduled Leg 1 Arrival</small>
-            <strong>{fmtTime(ev.arrivalEstimate.scheduled)}</strong>
-            <small>Reported delay: +{ev.arrivalEstimate.reportedDelayMinutes}m</small>
-          </div>
-          <div className="cone-step">
-            <small>Expected Arrival (+Drift)</small>
-            <strong>{fmtTime(ev.arrivalEstimate.expected)}</strong>
-            <small>Worst-case: {fmtTime(ev.arrivalEstimate.pessimistic)}</small>
-          </div>
-          <div className="cone-step">
-            <small>Platform Change Window</small>
-            <strong>
-              {ev.transferEstimate.minMinutes}–{ev.transferEstimate.p90Minutes} min
-            </strong>
-            <small>
-              {ev.transferEstimate.breakdown.samePlatform
-                ? 'Same platform'
-                : ev.transferEstimate.breakdown.sameIsland
-                  ? 'Same island (no FOB)'
-                  : ev.transferEstimate.breakdown.platformUnknown
-                    ? 'Platform unknown buffer'
-                    : `FOB crossing (${ev.transferEstimate.breakdown.platformGap} PF gap)`}
-            </small>
-          </div>
-          <div className="cone-step">
-            <small>Leg 2 Est. Departure</small>
-            <strong>{fmtTime(ev.leg2Estimate.estimatedDeparture)}</strong>
-            <small>Leg 2 delay: +{ev.leg2Estimate.reportedDelayMinutes}m</small>
-          </div>
-        </div>
-
-        <ul style={{ margin: '12px 0 0', paddingLeft: 18, color: 'var(--muted)', fontSize: '0.8rem' }}>
+        <ul style={{ margin: 0, paddingLeft: 18, color: 'var(--muted)', fontSize: '0.82rem' }}>
           {ev.factors.map((f, i) => (
-            <li key={i} style={{ marginBottom: 3 }}>
+            <li key={i} style={{ marginBottom: 4 }}>
               {f}
             </li>
           ))}
@@ -205,7 +284,7 @@ export function RiskCockpit({
       <div className="card">
         <div className="card-title">
           <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <Radio size={16} /> Fog Mode Live Scenario Simulator (EventBridge → Lambda → DynamoDB → SNS)
+            <Radio size={16} /> Fog Chaos Simulator (EventBridge → Lambda → DynamoDB → SNS)
           </span>
         </div>
 
@@ -244,6 +323,13 @@ export function RiskCockpit({
             onClick={() => onSimulate('out_of_order_packet')}
           >
             Send Stale Out-of-Order Packet
+          </button>
+          <button
+            className="btn"
+            disabled={busy}
+            onClick={() => onSimulate('reset_baseline')}
+          >
+            Reset to Baseline
           </button>
         </div>
 
@@ -318,7 +404,7 @@ export function RiskCockpit({
         </form>
       </div>
 
-      {/* Next Services + Transfer Breakdown */}
+      {/* Next Viable Services + Telemetry Packets */}
       <div className="split-2" style={{ marginTop: 16 }}>
         <div className="card">
           <div className="card-title">
@@ -342,70 +428,9 @@ export function RiskCockpit({
                     <span className={`pill pill-${alt.feasibility}`}>{alt.feasibility}</span>
                   </div>
                   <div className="muted" style={{ marginTop: 4 }}>
-                    Est Dep {fmtTime(alt.estimatedDeparture)} (PF {alt.platform}) • Buffer: +
-                    {alt.bufferAfterExpectedMinutes} min (worst-case {alt.bufferAfterPessimisticMinutes}m)
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="card">
-          <div className="card-title">
-            <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-              <Footprints size={16} /> Platform-Change Model Breakdown
-            </span>
-          </div>
-          <div className="log-list">
-            <div className="log-row">
-              <strong>Base walk + platform gap:</strong>{' '}
-              {ev.transferEstimate.breakdown.baseWalkMinutes} min
-            </div>
-            <div className="log-row">
-              <strong>Foot-Over-Bridge / Subway penalty:</strong>{' '}
-              {ev.transferEstimate.breakdown.bridgePenaltyMinutes} min
-            </div>
-            <div className="log-row">
-              <strong>Mobility multiplier ({journey.mobilityProfile}):</strong>{' '}
-              {ev.transferEstimate.breakdown.mobilityMultiplier}x
-            </div>
-            <div className="log-row">
-              <strong>Winter fog platform crowding penalty:</strong> +
-              {ev.transferEstimate.breakdown.fogCrowdPenaltyMinutes} min
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* SNS Audit Log & Telemetry History */}
-      <div className="split-2" style={{ marginTop: 16 }}>
-        <div className="card">
-          <div className="card-title">
-            <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-              <Bell size={16} /> SNS Alert Dispatch Log (Hysteresis &amp; Anti-Spam)
-            </span>
-          </div>
-          {journey.alertHistory.length === 0 ? (
-            <p className="muted">
-              No SNS alerts fired yet. Trigger a fog delay or telemetry blackout above to test alert dispatch.
-            </p>
-          ) : (
-            <div className="log-list">
-              {journey.alertHistory.map((a) => (
-                <div className="log-row" key={a.id}>
-                  <div className="alt-row-top">
-                    <strong>
-                      {a.previousState} → {a.newState}
-                    </strong>
-                    <span className="tag">{a.channel}</span>
-                  </div>
-                  <div className="muted" style={{ marginTop: 4 }}>
-                    {a.reason}
-                  </div>
-                  <div className="muted" style={{ marginTop: 2, fontSize: '0.73rem' }}>
-                    {fmtTime(a.timestamp)} • Risk {Math.round(a.missProbability * 100)}%
-                    {a.recommendedTrainNumber ? ` • Suggested #${a.recommendedTrainNumber}` : ''}
+                    Est Dep {formatIstTime(alt.estimatedDeparture)} (PF {alt.platform}) • Buffer: +
+                    {alt.bufferAfterExpectedMinutes} min (worst-case{' '}
+                    {alt.bufferAfterPessimisticMinutes}m)
                   </div>
                 </div>
               ))}
@@ -432,7 +457,7 @@ export function RiskCockpit({
                     <span className="tag">{t.source}</span>
                   </div>
                   <div className="muted" style={{ marginTop: 3 }}>
-                    Observed {fmtTime(t.observedAt)} • Fog: {t.fogSeverity} • PF:{' '}
+                    Observed {formatIstTime(t.observedAt)} • Fog: {t.fogSeverity} • PF:{' '}
                     {t.platform ?? '?'} • Conf {Math.round((t.confidence ?? 0.8) * 100)}%
                   </div>
                   {t.note && (
@@ -446,6 +471,9 @@ export function RiskCockpit({
           )}
         </div>
       </div>
+
+      {/* AWS Pipeline & Anti-Spam Inspector + Live SNS Payload */}
+      <AwsPipelineInspector journey={journey} backendMode={backendMode} />
     </div>
   );
 }

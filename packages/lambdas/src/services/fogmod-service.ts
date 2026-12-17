@@ -1,5 +1,6 @@
 import {
   AlertAuditEntry,
+  DecisionLogEntry,
   FogSeverity,
   Journey,
   JourneyLegInput,
@@ -28,6 +29,7 @@ export interface CreateJourneyRequest {
 }
 
 export type DemoScenarioId =
+  | 'reset_baseline'
   | 'dense_fog_delay'
   | 'telemetry_blackout_35m'
   | 'platform_swap_far'
@@ -86,6 +88,7 @@ export class FogModeService {
       leg1LatestTelemetry: initialTelemetry,
       telemetryHistory: initialTelemetry ? [initialTelemetry] : [],
       alertHistory: [],
+      decisionHistory: [],
     };
 
     const evaluation = evaluateConnection(journey, nowIso);
@@ -94,6 +97,8 @@ export class FogModeService {
 
     if (evaluation.shouldNotifySns) {
       await this.dispatchSnsAndRecord(journey, evaluation, nowIso);
+    } else {
+      this.recordDecision(journey, evaluation, nowIso);
     }
 
     return this.store.createJourney(journey);
@@ -119,6 +124,18 @@ export class FogModeService {
       const check = shouldAcceptTelemetry(journey.telemetryHistory, observation);
       if (!check.accept) {
         rejected.push({ journeyId: journey.journeyId, reason: check.reason });
+        const entry: DecisionLogEntry = {
+          id: `dec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+          timestamp: nowIso,
+          state: journey.alertState,
+          action: 'PACKET_REJECTED',
+          missProbability: journey.latestEvaluation?.missProbability ?? 0,
+          expectedSlackMinutes: journey.latestEvaluation?.marginMinutes.expected ?? 0,
+          stalenessMinutes: journey.latestEvaluation?.stalenessMinutes ?? 0,
+          reason: check.reason,
+        };
+        journey.decisionHistory = [entry, ...(journey.decisionHistory ?? [])].slice(0, 20);
+        await this.store.updateJourney(journey);
         continue;
       }
       accepted++;
@@ -165,6 +182,8 @@ export class FogModeService {
 
       if (evaluation.shouldNotifySns) {
         await this.dispatchSnsAndRecord(journey, evaluation, nowIso);
+      } else {
+        this.recordDecision(journey, evaluation, nowIso);
       }
 
       await this.store.updateJourney(journey);
@@ -188,6 +207,8 @@ export class FogModeService {
 
     if (evaluation.shouldNotifySns) {
       await this.dispatchSnsAndRecord(journey, evaluation, nowIso);
+    } else {
+      this.recordDecision(journey, evaluation, nowIso);
     }
 
     return this.store.updateJourney(journey);
@@ -211,6 +232,8 @@ export class FogModeService {
       if (evaluation.shouldNotifySns) {
         await this.dispatchSnsAndRecord(journey, evaluation, nowIso);
         alertsSent++;
+      } else {
+        this.recordDecision(journey, evaluation, nowIso);
       }
 
       await this.store.updateJourney(journey);
@@ -234,6 +257,41 @@ export class FogModeService {
 
     const seq = Date.now();
     switch (scenario) {
+      case 'reset_baseline': {
+        const nowMs = new Date(nowIso).getTime();
+        journey.leg1.scheduledTime = new Date(nowMs + 45 * 60_000).toISOString();
+        journey.leg2.scheduledTime = new Date(nowMs + 85 * 60_000).toISOString();
+        journey.leg1.expectedPlatform = 4;
+        journey.leg2.expectedPlatform = 5;
+        journey.alertState = 'MONITORING';
+        journey.lastAlertedAt = undefined;
+        journey.leg2LatestTelemetry = undefined;
+        const baselineObs: TelemetryObservation = {
+          trainNumber: journey.leg1.trainNumber,
+          observedAt: nowIso,
+          reportedDelayMinutes: 5,
+          delayVelocityMinPerHour: 0,
+          fogSeverity: 'moderate',
+          platform: 4,
+          confidence: 0.92,
+          source: 'ntes_feed',
+          sequenceId: seq,
+          note: 'Replay baseline: Train running +5m on same-island PF 4 -> PF 5',
+        };
+        journey.leg1LatestTelemetry = baselineObs;
+        journey.telemetryHistory = [baselineObs];
+        journey.decisionHistory = [];
+        const evalRes = evaluateConnection(journey, nowIso);
+        journey.alertState = evalRes.nextState;
+        journey.latestEvaluation = evalRes;
+        this.recordDecision(journey, evalRes, nowIso);
+        await this.store.updateJourney(journey);
+        return {
+          journey,
+          note: 'Reset journey to clean MONITORING baseline (+5m, same-island PF 4 -> PF 5).',
+        };
+      }
+
       case 'dense_fog_delay': {
         const obs: TelemetryObservation = {
           trainNumber: journey.leg1.trainNumber,
@@ -353,6 +411,30 @@ export class FogModeService {
     };
   }
 
+  private recordDecision(
+    journey: Journey,
+    evaluation: RiskEvaluation,
+    nowIso: string,
+    overrideAction?: DecisionLogEntry['action']
+  ): void {
+    const isSuppressed =
+      !evaluation.shouldNotifySns &&
+      (evaluation.nextState === 'AT_RISK' || evaluation.nextState === 'WATCH') &&
+      evaluation.notificationReason.toLowerCase().includes('suppress');
+
+    const entry: DecisionLogEntry = {
+      id: `dec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      timestamp: nowIso,
+      state: evaluation.nextState,
+      action: overrideAction ?? (isSuppressed ? 'SUPPRESSED_COOLDOWN' : 'EVALUATED'),
+      missProbability: evaluation.missProbability,
+      expectedSlackMinutes: evaluation.marginMinutes.expected,
+      stalenessMinutes: evaluation.stalenessMinutes,
+      reason: evaluation.notificationReason,
+    };
+    journey.decisionHistory = [entry, ...(journey.decisionHistory ?? [])].slice(0, 20);
+  }
+
   private async dispatchSnsAndRecord(
     journey: Journey,
     evaluation: RiskEvaluation,
@@ -370,7 +452,9 @@ export class FogModeService {
       missProbability: evaluation.missProbability,
       recommendedTrainNumber: evaluation.recommendedAlternatives[0]?.trainNumber,
       delivered: dispatch.delivered,
+      formattedMessage: dispatch.formattedMessage,
     };
     journey.alertHistory = [entry, ...journey.alertHistory].slice(0, 25);
+    this.recordDecision(journey, evaluation, nowIso, 'SNS_SENT');
   }
 }

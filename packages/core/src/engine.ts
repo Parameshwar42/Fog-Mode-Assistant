@@ -70,6 +70,15 @@ function diffMinutes(laterIso: string, earlierIso: string): number {
   return (new Date(laterIso).getTime() - new Date(earlierIso).getTime()) / 60_000;
 }
 
+/** Formats an ISO timestamp in Indian Standard Time (UTC+05:30), e.g. "13:09 IST". */
+export function formatIstTime(iso: string): string {
+  const istMs = new Date(iso).getTime() + 330 * 60_000;
+  const d = new Date(istMs);
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${hh}:${mm} IST`;
+}
+
 export function getStationProfile(stationCode: string): StationProfile {
   return STATIONS[stationCode.toUpperCase()] ?? { ...DEFAULT_STATION, code: stationCode.toUpperCase() };
 }
@@ -550,7 +559,7 @@ export function evaluateConnection(
 
   const topAlt = recommendedAlternatives[0];
   const altSnippet = topAlt
-    ? ` Next viable service: ${topAlt.trainNumber} ${topAlt.trainName} (dep ${topAlt.estimatedDeparture.slice(11, 16)} UTC, PF ${topAlt.platform}).`
+    ? ` Next viable service: ${topAlt.trainNumber} ${topAlt.trainName} (dep ${formatIstTime(topAlt.estimatedDeparture)}, PF ${topAlt.platform}).`
     : '';
 
   const summary = `[${nextState}] ${Math.round(missProbability * 100)}% miss risk • Expected slack ${expectedSlack} min (worst-case ${pessimisticSlack} min) • Transfer ${transfer.expectedMinutes} min at ${journey.transferStation}.${altSnippet}`;

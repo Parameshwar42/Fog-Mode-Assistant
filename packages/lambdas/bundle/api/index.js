@@ -1,7 +1,9 @@
 "use strict";
+var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -15,6 +17,14 @@ var __copyProps = (to, from, except, desc) => {
   }
   return to;
 };
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 // src/handlers/api.ts
@@ -24,6 +34,8 @@ __export(api_exports, {
   routeRequest: () => routeRequest
 });
 module.exports = __toCommonJS(api_exports);
+var import_node_fs = __toESM(require("node:fs"), 1);
+var import_node_path = __toESM(require("node:path"), 1);
 
 // ../core/dist/data.js
 var STATIONS = {
@@ -486,6 +498,13 @@ function addMinutesIso(iso, minutes) {
 function diffMinutes(laterIso, earlierIso) {
   return (new Date(laterIso).getTime() - new Date(earlierIso).getTime()) / 6e4;
 }
+function formatIstTime(iso) {
+  const istMs = new Date(iso).getTime() + 330 * 6e4;
+  const d = new Date(istMs);
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${hh}:${mm} IST`;
+}
 function getStationProfile(stationCode) {
   return STATIONS[stationCode.toUpperCase()] ?? { ...DEFAULT_STATION, code: stationCode.toUpperCase() };
 }
@@ -753,7 +772,7 @@ function evaluateConnection(journey, nowIso = (/* @__PURE__ */ new Date()).toISO
     notificationReason = `Connection recovered to ${nextState} (${expectedSlack} min slack).`;
   }
   const topAlt = recommendedAlternatives[0];
-  const altSnippet = topAlt ? ` Next viable service: ${topAlt.trainNumber} ${topAlt.trainName} (dep ${topAlt.estimatedDeparture.slice(11, 16)} UTC, PF ${topAlt.platform}).` : "";
+  const altSnippet = topAlt ? ` Next viable service: ${topAlt.trainNumber} ${topAlt.trainName} (dep ${formatIstTime(topAlt.estimatedDeparture)}, PF ${topAlt.platform}).` : "";
   const summary = `[${nextState}] ${Math.round(missProbability * 100)}% miss risk \u2022 Expected slack ${expectedSlack} min (worst-case ${pessimisticSlack} min) \u2022 Transfer ${transfer.expectedMinutes} min at ${journey.transferStation}.${altSnippet}`;
   return {
     evaluatedAt: nowIso,
@@ -831,7 +850,7 @@ var import_client_sns = require("@aws-sdk/client-sns");
 function formatSnsMessage(journey, evaluation) {
   const subject = `[Fog Mode: ${evaluation.nextState}] ${journey.leg1.trainNumber} -> ${journey.leg2.trainNumber} at ${journey.transferStation}`;
   const alts = evaluation.recommendedAlternatives.slice(0, 3).map(
-    (alt, idx) => `${idx + 1}. ${alt.trainNumber} ${alt.trainName} | Est Dep ${alt.estimatedDeparture.slice(11, 16)} UTC | PF ${alt.platform} | Buffer +${alt.bufferAfterExpectedMinutes} min (${alt.feasibility})`
+    (alt, idx) => `${idx + 1}. ${alt.trainNumber} ${alt.trainName} | Est Dep ${formatIstTime(alt.estimatedDeparture)} | PF ${alt.platform} | Buffer +${alt.bufferAfterExpectedMinutes} min (${alt.feasibility})`
   ).join("\n");
   const body = [
     `Fog Mode Connection Alert for ${journey.passengerName}`,
@@ -936,13 +955,16 @@ var FogModeService = class {
       updatedAt: nowIso,
       leg1LatestTelemetry: initialTelemetry,
       telemetryHistory: initialTelemetry ? [initialTelemetry] : [],
-      alertHistory: []
+      alertHistory: [],
+      decisionHistory: []
     };
     const evaluation = evaluateConnection(journey, nowIso);
     journey.alertState = evaluation.nextState;
     journey.latestEvaluation = evaluation;
     if (evaluation.shouldNotifySns) {
       await this.dispatchSnsAndRecord(journey, evaluation, nowIso);
+    } else {
+      this.recordDecision(journey, evaluation, nowIso);
     }
     return this.store.createJourney(journey);
   }
@@ -954,6 +976,18 @@ var FogModeService = class {
       const check = shouldAcceptTelemetry(journey.telemetryHistory, observation);
       if (!check.accept) {
         rejected.push({ journeyId: journey.journeyId, reason: check.reason });
+        const entry = {
+          id: `dec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+          timestamp: nowIso,
+          state: journey.alertState,
+          action: "PACKET_REJECTED",
+          missProbability: journey.latestEvaluation?.missProbability ?? 0,
+          expectedSlackMinutes: journey.latestEvaluation?.marginMinutes.expected ?? 0,
+          stalenessMinutes: journey.latestEvaluation?.stalenessMinutes ?? 0,
+          reason: check.reason
+        };
+        journey.decisionHistory = [entry, ...journey.decisionHistory ?? []].slice(0, 20);
+        await this.store.updateJourney(journey);
         continue;
       }
       accepted++;
@@ -986,6 +1020,8 @@ var FogModeService = class {
       journey.latestEvaluation = evaluation;
       if (evaluation.shouldNotifySns) {
         await this.dispatchSnsAndRecord(journey, evaluation, nowIso);
+      } else {
+        this.recordDecision(journey, evaluation, nowIso);
       }
       await this.store.updateJourney(journey);
       updated.push(journey);
@@ -1001,6 +1037,8 @@ var FogModeService = class {
     journey.updatedAt = nowIso;
     if (evaluation.shouldNotifySns) {
       await this.dispatchSnsAndRecord(journey, evaluation, nowIso);
+    } else {
+      this.recordDecision(journey, evaluation, nowIso);
     }
     return this.store.updateJourney(journey);
   }
@@ -1016,6 +1054,8 @@ var FogModeService = class {
       if (evaluation.shouldNotifySns) {
         await this.dispatchSnsAndRecord(journey, evaluation, nowIso);
         alertsSent++;
+      } else {
+        this.recordDecision(journey, evaluation, nowIso);
       }
       await this.store.updateJourney(journey);
       updatedJourneys.push(journey);
@@ -1031,6 +1071,40 @@ var FogModeService = class {
     if (!journey) return { journey: null, note: "Journey not found" };
     const seq = Date.now();
     switch (scenario) {
+      case "reset_baseline": {
+        const nowMs = new Date(nowIso).getTime();
+        journey.leg1.scheduledTime = new Date(nowMs + 45 * 6e4).toISOString();
+        journey.leg2.scheduledTime = new Date(nowMs + 85 * 6e4).toISOString();
+        journey.leg1.expectedPlatform = 4;
+        journey.leg2.expectedPlatform = 5;
+        journey.alertState = "MONITORING";
+        journey.lastAlertedAt = void 0;
+        journey.leg2LatestTelemetry = void 0;
+        const baselineObs = {
+          trainNumber: journey.leg1.trainNumber,
+          observedAt: nowIso,
+          reportedDelayMinutes: 5,
+          delayVelocityMinPerHour: 0,
+          fogSeverity: "moderate",
+          platform: 4,
+          confidence: 0.92,
+          source: "ntes_feed",
+          sequenceId: seq,
+          note: "Replay baseline: Train running +5m on same-island PF 4 -> PF 5"
+        };
+        journey.leg1LatestTelemetry = baselineObs;
+        journey.telemetryHistory = [baselineObs];
+        journey.decisionHistory = [];
+        const evalRes = evaluateConnection(journey, nowIso);
+        journey.alertState = evalRes.nextState;
+        journey.latestEvaluation = evalRes;
+        this.recordDecision(journey, evalRes, nowIso);
+        await this.store.updateJourney(journey);
+        return {
+          journey,
+          note: "Reset journey to clean MONITORING baseline (+5m, same-island PF 4 -> PF 5)."
+        };
+      }
       case "dense_fog_delay": {
         const obs = {
           trainNumber: journey.leg1.trainNumber,
@@ -1140,6 +1214,20 @@ var FogModeService = class {
       trains: TRAIN_SERVICES
     };
   }
+  recordDecision(journey, evaluation, nowIso, overrideAction) {
+    const isSuppressed = !evaluation.shouldNotifySns && (evaluation.nextState === "AT_RISK" || evaluation.nextState === "WATCH") && evaluation.notificationReason.toLowerCase().includes("suppress");
+    const entry = {
+      id: `dec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      timestamp: nowIso,
+      state: evaluation.nextState,
+      action: overrideAction ?? (isSuppressed ? "SUPPRESSED_COOLDOWN" : "EVALUATED"),
+      missProbability: evaluation.missProbability,
+      expectedSlackMinutes: evaluation.marginMinutes.expected,
+      stalenessMinutes: evaluation.stalenessMinutes,
+      reason: evaluation.notificationReason
+    };
+    journey.decisionHistory = [entry, ...journey.decisionHistory ?? []].slice(0, 20);
+  }
   async dispatchSnsAndRecord(journey, evaluation, nowIso) {
     const dispatch = await this.notifier.sendConnectionAlert(journey, evaluation);
     journey.lastAlertedAt = nowIso;
@@ -1152,9 +1240,11 @@ var FogModeService = class {
       reason: evaluation.notificationReason,
       missProbability: evaluation.missProbability,
       recommendedTrainNumber: evaluation.recommendedAlternatives[0]?.trainNumber,
-      delivered: dispatch.delivered
+      delivered: dispatch.delivered,
+      formattedMessage: dispatch.formattedMessage
     };
     journey.alertHistory = [entry, ...journey.alertHistory].slice(0, 25);
+    this.recordDecision(journey, evaluation, nowIso, "SNS_SENT");
   }
 };
 
@@ -1354,6 +1444,32 @@ function getService() {
 }
 
 // src/handlers/api.ts
+var WEB_DIR = import_node_path.default.join(__dirname, "web");
+function tryServeStatic(cleanPath) {
+  if (!import_node_fs.default.existsSync(WEB_DIR)) return null;
+  let relPath = null;
+  if (cleanPath === "/" || cleanPath === "/index.html") {
+    relPath = "index.html";
+  } else if (cleanPath.startsWith("/assets/")) {
+    const safeName = import_node_path.default.basename(cleanPath);
+    if (safeName && !safeName.includes("..")) {
+      relPath = import_node_path.default.join("assets", safeName);
+    }
+  }
+  if (!relPath) return null;
+  const fullPath = import_node_path.default.join(WEB_DIR, relPath);
+  if (!import_node_fs.default.existsSync(fullPath)) return null;
+  const ext = import_node_path.default.extname(fullPath).toLowerCase();
+  const contentType = ext === ".html" ? "text/html; charset=utf-8" : ext === ".js" ? "application/javascript; charset=utf-8" : ext === ".css" ? "text/css; charset=utf-8" : "application/octet-stream";
+  return {
+    statusCode: 200,
+    headers: {
+      "Content-Type": contentType,
+      "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=31536000, immutable"
+    },
+    body: import_node_fs.default.readFileSync(fullPath, "utf8")
+  };
+}
 var CORS_HEADERS = {
   "Content-Type": "application/json",
   "Access-Control-Allow-Origin": "*",
@@ -1367,13 +1483,17 @@ function json(statusCode, body) {
     body: JSON.stringify(body)
   };
 }
-async function routeRequest(method, path, rawBody) {
+async function routeRequest(method, path2, rawBody) {
   if (method === "OPTIONS") {
     return { statusCode: 204, headers: CORS_HEADERS, body: "" };
   }
   const { service, store, mode } = getService();
-  const cleanPath = path.replace(/\/+$/, "") || "/";
+  const cleanPath = path2.replace(/\/+$/, "") || "/";
   try {
+    if (method === "GET") {
+      const staticRes = tryServeStatic(cleanPath);
+      if (staticRes) return staticRes;
+    }
     if (method === "GET" && cleanPath === "/health") {
       return json(200, {
         ok: true,
@@ -1462,8 +1582,8 @@ async function routeRequest(method, path, rawBody) {
 }
 async function handler(event) {
   const method = event.requestContext.http.method.toUpperCase();
-  const path = event.rawPath || "/";
-  return routeRequest(method, path, event.body);
+  const path2 = event.rawPath || "/";
+  return routeRequest(method, path2, event.body);
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

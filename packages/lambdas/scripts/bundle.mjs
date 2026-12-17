@@ -26,3 +26,10 @@ for (const name of handlers) {
   });
   console.log(`Bundled Lambda handler: ${name} -> bundle/${name}/index.js`);
 }
+
+const webDist = path.resolve(rootDir, '../../apps/web/dist');
+const apiWebDest = path.join(outBase, 'api', 'web');
+if (fs.existsSync(webDist)) {
+  fs.cpSync(webDist, apiWebDest, { recursive: true });
+  console.log(`Copied web dist assets -> bundle/api/web`);
+}

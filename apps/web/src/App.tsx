@@ -16,8 +16,8 @@ import {
 import { JourneyForm } from './components/JourneyForm';
 import { RiskCockpit } from './components/RiskCockpit';
 
-const DEFAULT_API_URL =
-  import.meta.env.VITE_API_URL || 'http://localhost:4000';
+const LIVE_AWS_API_URL = 'https://bh4nv5hbt3.execute-api.ap-southeast-2.amazonaws.com';
+const DEFAULT_API_URL = import.meta.env.VITE_API_URL || LIVE_AWS_API_URL;
 
 export function App() {
   const [apiUrl, setApiUrl] = useState(DEFAULT_API_URL);
@@ -197,7 +197,7 @@ export function App() {
             className="endpoint-input"
             value={draftUrl}
             onChange={(e) => setDraftUrl(e.target.value)}
-            placeholder="http://localhost:4000 or AWS API URL"
+            placeholder="AWS API URL or http://localhost:4000"
             aria-label="Backend API URL"
           />
           <button
@@ -206,6 +206,17 @@ export function App() {
             disabled={busy}
           >
             Connect
+          </button>
+          <button
+            className="btn"
+            onClick={() => {
+              setDraftUrl(LIVE_AWS_API_URL);
+              setApiUrl(LIVE_AWS_API_URL);
+            }}
+            disabled={busy}
+            title="Switch to deployed AWS API Gateway"
+          >
+            Live AWS
           </button>
           <button
             className="btn btn-primary"
@@ -293,6 +304,7 @@ export function App() {
           {selectedJourney ? (
             <RiskCockpit
               journey={selectedJourney}
+              backendMode={backendMode}
               busy={busy}
               onSimulate={handleSimulate}
               onSendTelemetry={handleSendTelemetry}

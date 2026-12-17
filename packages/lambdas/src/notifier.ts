@@ -1,5 +1,5 @@
 import { PublishCommand, SNSClient } from '@aws-sdk/client-sns';
-import { Journey, RiskEvaluation } from '@fogmod/core';
+import { Journey, RiskEvaluation, formatIstTime } from '@fogmod/core';
 
 export interface AlertDispatchResult {
   delivered: boolean;
@@ -24,7 +24,7 @@ export function formatSnsMessage(journey: Journey, evaluation: RiskEvaluation): 
     .slice(0, 3)
     .map(
       (alt, idx) =>
-        `${idx + 1}. ${alt.trainNumber} ${alt.trainName} | Est Dep ${alt.estimatedDeparture.slice(11, 16)} UTC | PF ${alt.platform} | Buffer +${alt.bufferAfterExpectedMinutes} min (${alt.feasibility})`
+        `${idx + 1}. ${alt.trainNumber} ${alt.trainName} | Est Dep ${formatIstTime(alt.estimatedDeparture)} | PF ${alt.platform} | Buffer +${alt.bufferAfterExpectedMinutes} min (${alt.feasibility})`
     )
     .join('\n');
 

@@ -146,12 +146,19 @@ export class FogModStack extends cdk.Stack {
     });
 
     httpApi.addRoutes({
+      path: '/',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: apiIntegration,
+    });
+
+    httpApi.addRoutes({
       path: '/{proxy+}',
       methods: [apigwv2.HttpMethod.ANY],
       integration: apiIntegration,
     });
 
     new cdk.CfnOutput(this, 'ApiUrl', { value: httpApi.apiEndpoint });
+    new cdk.CfnOutput(this, 'WebUrl', { value: httpApi.apiEndpoint });
     new cdk.CfnOutput(this, 'DynamoTableName', { value: table.tableName });
     new cdk.CfnOutput(this, 'EventBusName', { value: eventBus.eventBusName });
     new cdk.CfnOutput(this, 'SnsTopicArn', { value: alertTopic.topicArn });

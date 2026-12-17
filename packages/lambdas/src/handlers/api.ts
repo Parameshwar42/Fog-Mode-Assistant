@@ -1,7 +1,48 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { TelemetryObservation } from '@fogmod/core';
 import { getService } from '../runtime.js';
 import { CreateJourneyRequest, DemoScenarioId } from '../services/fogmod-service.js';
+
+const WEB_DIR = path.join(__dirname, 'web');
+
+function tryServeStatic(cleanPath: string): APIGatewayProxyResultV2 | null {
+  if (!fs.existsSync(WEB_DIR)) return null;
+
+  let relPath: string | null = null;
+  if (cleanPath === '/' || cleanPath === '/index.html') {
+    relPath = 'index.html';
+  } else if (cleanPath.startsWith('/assets/')) {
+    const safeName = path.basename(cleanPath);
+    if (safeName && !safeName.includes('..')) {
+      relPath = path.join('assets', safeName);
+    }
+  }
+
+  if (!relPath) return null;
+  const fullPath = path.join(WEB_DIR, relPath);
+  if (!fs.existsSync(fullPath)) return null;
+
+  const ext = path.extname(fullPath).toLowerCase();
+  const contentType =
+    ext === '.html'
+      ? 'text/html; charset=utf-8'
+      : ext === '.js'
+        ? 'application/javascript; charset=utf-8'
+        : ext === '.css'
+          ? 'text/css; charset=utf-8'
+          : 'application/octet-stream';
+
+  return {
+    statusCode: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
+    },
+    body: fs.readFileSync(fullPath, 'utf8'),
+  };
+}
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -31,6 +72,11 @@ export async function routeRequest(
   const cleanPath = path.replace(/\/+$/, '') || '/';
 
   try {
+    if (method === 'GET') {
+      const staticRes = tryServeStatic(cleanPath);
+      if (staticRes) return staticRes;
+    }
+
     if (method === 'GET' && cleanPath === '/health') {
       return json(200, {
         ok: true,

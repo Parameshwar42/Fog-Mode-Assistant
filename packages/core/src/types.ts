@@ -90,7 +90,19 @@ export interface Journey {
   leg2LatestTelemetry?: TelemetryObservation;
   telemetryHistory: TelemetryObservation[];
   alertHistory: AlertAuditEntry[];
+  decisionHistory?: DecisionLogEntry[];
   latestEvaluation?: RiskEvaluation;
+}
+
+export interface DecisionLogEntry {
+  id: string;
+  timestamp: string;
+  state: AlertState;
+  action: 'SNS_SENT' | 'SUPPRESSED_COOLDOWN' | 'PACKET_REJECTED' | 'EVALUATED';
+  missProbability: number;
+  expectedSlackMinutes: number;
+  stalenessMinutes: number;
+  reason: string;
 }
 
 export interface AlertAuditEntry {
@@ -103,6 +115,7 @@ export interface AlertAuditEntry {
   missProbability: number;
   recommendedTrainNumber?: string;
   delivered: boolean;
+  formattedMessage?: string;
 }
 
 export interface TransferEstimate {
