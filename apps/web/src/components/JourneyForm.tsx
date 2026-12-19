@@ -5,7 +5,7 @@ import type {
   StationProfile,
   TrainService,
 } from '@fogmod/core';
-import { PlusCircle } from 'lucide-react';
+import { PlusCircle, Sparkles } from 'lucide-react';
 import type { CreateJourneyPayload } from '../api';
 
 interface JourneyFormProps {
@@ -15,13 +15,55 @@ interface JourneyFormProps {
   onCreate: (payload: CreateJourneyPayload) => Promise<void>;
 }
 
+const QUICK_PRESETS = [
+  {
+    label: 'NDLS → CNB → PRYJ',
+    transfer: 'CNB',
+    origin: 'NDLS',
+    dest: 'PRYJ',
+    leg1: '12004',
+    leg2: '14114',
+    pf1: '4',
+    pf2: '9',
+    layover: 35,
+    delay: 16,
+    fog: 'dense' as FogSeverity,
+  },
+  {
+    label: 'NDLS → UMB Fog',
+    transfer: 'NDLS',
+    origin: 'CNB',
+    dest: 'UMB',
+    leg1: '12418',
+    leg2: '12925',
+    pf1: '12',
+    pf2: '14',
+    layover: 40,
+    delay: 22,
+    fog: 'severe' as FogSeverity,
+  },
+  {
+    label: 'AGC → CNB → LKO',
+    transfer: 'CNB',
+    origin: 'AGC',
+    dest: 'LKO',
+    leg1: '12180',
+    leg2: '64206',
+    pf1: '7',
+    pf2: '10',
+    layover: 28,
+    delay: 12,
+    fog: 'moderate' as FogSeverity,
+  },
+];
+
 export function JourneyForm({
   stations,
   trains,
   submitting,
   onCreate,
 }: JourneyFormProps) {
-  const [passengerName, setPassengerName] = useState('Riya');
+  const [passengerName, setPassengerName] = useState('Aarav');
   const [transferStation, setTransferStation] = useState('CNB');
   const [leg1TrainNumber, setLeg1TrainNumber] = useState('22436');
   const [leg2TrainNumber, setLeg2TrainNumber] = useState('14164');
@@ -37,6 +79,19 @@ export function JourneyForm({
 
   const leg1Service = trains.find((t) => t.trainNumber === leg1TrainNumber);
   const leg2Service = trains.find((t) => t.trainNumber === leg2TrainNumber);
+
+  function applyPreset(p: (typeof QUICK_PRESETS)[number]) {
+    setTransferStation(p.transfer);
+    setLeg1Origin(p.origin);
+    setLeg2Dest(p.dest);
+    setLeg1TrainNumber(p.leg1);
+    setLeg2TrainNumber(p.leg2);
+    setLeg1Platform(p.pf1);
+    setLeg2Platform(p.pf2);
+    setLayoverMin(p.layover);
+    setInitialDelayMinutes(p.delay);
+    setInitialFogSeverity(p.fog);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -72,8 +127,28 @@ export function JourneyForm({
   return (
     <form className="card form-grid" onSubmit={handleSubmit}>
       <h2 className="card-title">
-        <span>Monitor New 2-Leg Trip</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <Sparkles size={15} color="#38bdf8" /> Track a 2-Leg Trip
+        </span>
       </h2>
+
+      <div>
+        <div className="muted" style={{ fontSize: '0.7rem', marginBottom: 6, fontWeight: 700 }}>
+          1-TAP POPULAR WINTER ROUTES
+        </div>
+        <div className="preset-chips">
+          {QUICK_PRESETS.map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              className="chip-btn"
+              onClick={() => applyPreset(p)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="form-row-2">
         <label className="field">
@@ -140,7 +215,7 @@ export function JourneyForm({
           </select>
         </label>
         <label className="field">
-          Final Destination
+          Destination
           <select value={leg2Dest} onChange={(e) => setLeg2Dest(e.target.value)}>
             {stations.map((s) => (
               <option key={s.code} value={s.code}>
@@ -153,7 +228,7 @@ export function JourneyForm({
 
       <div className="form-row-2">
         <label className="field">
-          Leg 1 Arrival PF (blank = unknown)
+          Leg 1 PF (blank = ?)
           <input
             type="number"
             min={1}
@@ -164,7 +239,7 @@ export function JourneyForm({
           />
         </label>
         <label className="field">
-          Leg 2 Departure PF (blank = unknown)
+          Leg 2 PF (blank = ?)
           <input
             type="number"
             min={1}
@@ -178,7 +253,7 @@ export function JourneyForm({
 
       <div className="form-row-2">
         <label className="field">
-          Leg 1 arrives in (min)
+          Arrives in (min)
           <input
             type="number"
             min={5}
@@ -188,7 +263,7 @@ export function JourneyForm({
           />
         </label>
         <label className="field">
-          Scheduled layover (min)
+          Layover (min)
           <input
             type="number"
             min={5}
@@ -199,46 +274,62 @@ export function JourneyForm({
         </label>
       </div>
 
-      <div className="form-row-2">
-        <label className="field">
-          Initial Delay (min)
-          <input
-            type="number"
-            min={0}
-            max={240}
-            value={initialDelayMinutes}
-            onChange={(e) => setInitialDelayMinutes(Number(e.target.value))}
-          />
-        </label>
-        <label className="field">
-          Fog Severity
-          <select
-            value={initialFogSeverity}
-            onChange={(e) => setInitialFogSeverity(e.target.value as FogSeverity)}
-          >
-            <option value="clear">Clear</option>
-            <option value="moderate">Moderate Fog</option>
-            <option value="dense">Dense Fog</option>
-            <option value="severe">Severe Visibility (&lt;50m)</option>
-          </select>
-        </label>
+      <label className="field">
+        Current Delay (min)
+        <input
+          type="number"
+          min={0}
+          max={240}
+          value={initialDelayMinutes}
+          onChange={(e) => setInitialDelayMinutes(Number(e.target.value))}
+        />
+      </label>
+
+      <div>
+        <div className="muted" style={{ fontSize: '0.72rem', marginBottom: 5, fontWeight: 600 }}>
+          Fog Visibility
+        </div>
+        <div className="seg-group seg-group-4">
+          {(['clear', 'moderate', 'dense', 'severe'] as FogSeverity[]).map((fog) => (
+            <button
+              key={fog}
+              type="button"
+              className={`seg-btn ${initialFogSeverity === fog ? 'active' : ''}`}
+              onClick={() => setInitialFogSeverity(fog)}
+            >
+              {fog.charAt(0).toUpperCase() + fog.slice(1)}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <label className="field">
-        Platform Change Profile
-        <select
-          value={mobilityProfile}
-          onChange={(e) => setMobilityProfile(e.target.value as MobilityProfile)}
-        >
-          <option value="standard">Standard Traveler (1.0x)</option>
-          <option value="heavy_luggage">Heavy Winter Luggage (1.35x)</option>
-          <option value="elderly_accessible">Elderly / Lift Needed (1.7x)</option>
-        </select>
-      </label>
+      <div>
+        <div className="muted" style={{ fontSize: '0.72rem', marginBottom: 5, fontWeight: 600 }}>
+          Walk Speed / Luggage
+        </div>
+        <div className="seg-group">
+          {(
+            [
+              ['standard', 'Solo 1.0x'],
+              ['heavy_luggage', 'Bags 1.35x'],
+              ['elderly_accessible', 'Assist 1.7x'],
+            ] as Array<[MobilityProfile, string]>
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={`seg-btn ${mobilityProfile === id ? 'active' : ''}`}
+              onClick={() => setMobilityProfile(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <button className="btn btn-primary" type="submit" disabled={submitting}>
         <PlusCircle size={15} />
-        {submitting ? 'Creating & Evaluating...' : 'Start Fog Mode Monitoring'}
+        {submitting ? 'Syncing to AWS...' : 'Start Fog Mode Guard'}
       </button>
     </form>
   );

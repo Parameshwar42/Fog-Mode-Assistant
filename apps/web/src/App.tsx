@@ -7,7 +7,7 @@ import {
   type TelemetryObservation,
   type TrainService,
 } from '@fogmod/core';
-import { CloudFog, Clock, Trash2 } from 'lucide-react';
+import { CloudFog, Clock, Trash2, X } from 'lucide-react';
 import {
   fogApi,
   type CreateJourneyPayload,
@@ -173,7 +173,7 @@ export function App() {
           <div>
             <h1>Fog Mode</h1>
             <p>
-              Winter rail two-leg connection guard under patchy telemetry &amp; variable platform transfers
+              Catch your second train even when winter fog cuts the feed.
             </p>
           </div>
         </div>
@@ -228,7 +228,19 @@ export function App() {
         </div>
       </header>
 
-      {toast && <div className="toast">{toast}</div>}
+      {toast && (
+        <div className="toast-float" role="status">
+          <span style={{ flex: 1 }}>{toast}</span>
+          <button
+            className="btn"
+            style={{ padding: '4px 6px' }}
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
       <div className="main-grid">
         <aside>
