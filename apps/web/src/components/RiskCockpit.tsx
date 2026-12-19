@@ -153,10 +153,10 @@ export function RiskCockpit({
   const missPct = Math.round(ev.missProbability * 100);
   const ringColor =
     ev.nextState === 'AT_RISK' || ev.nextState === 'MISSED'
-      ? '#fb7185'
+      ? '#e11d48'
       : ev.nextState === 'WATCH'
-        ? '#fbbf24'
-        : '#34d399';
+        ? '#d97706'
+        : '#059669';
   const vibeText = getVibeHeadline(
     ev.nextState,
     ev.recommendedAlternatives[0]?.trainNumber
@@ -201,7 +201,7 @@ export function RiskCockpit({
             {journey.leg1.trainNumber} {journey.leg1.trainName} ➔ {journey.leg2.trainNumber}{' '}
             {journey.leg2.trainName}
           </h2>
-          <p style={{ margin: '0 0 4px', fontSize: '0.88rem', fontWeight: 600, color: '#e2e8f0' }}>
+          <p style={{ margin: '0 0 4px', fontSize: '0.88rem', fontWeight: 700, color: '#0369a1' }}>
             {vibeText}
           </p>
           <p className="muted" style={{ margin: 0, fontSize: '0.78rem' }}>

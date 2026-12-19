@@ -34,10 +34,10 @@ export function UncertaintyTimeline({
 
   const coneColor =
     evaluation.nextState === 'AT_RISK' || evaluation.nextState === 'MISSED'
-      ? '#f43f5e'
+      ? '#e11d48'
       : evaluation.nextState === 'WATCH'
-        ? '#f59e0b'
-        : '#38bdf8';
+        ? '#d97706'
+        : '#0284c7';
 
   return (
     <div className="viz-card">
@@ -66,7 +66,7 @@ export function UncertaintyTimeline({
         </defs>
 
         {/* Base rail line */}
-        <line x1="16" y1="68" x2="784" y2="68" stroke="rgba(148,179,219,0.28)" strokeWidth="3" />
+        <line x1="16" y1="68" x2="784" y2="68" stroke="rgba(14, 165, 233, 0.28)" strokeWidth="3" />
 
         {/* Scheduled arrival marker */}
         <line
@@ -74,11 +74,11 @@ export function UncertaintyTimeline({
           y1="30"
           x2={schedX * 8}
           y2="90"
-          stroke="#94a3b8"
+          stroke="#64748b"
           strokeDasharray="4 4"
           strokeWidth="1.5"
         />
-        <text x={schedX * 8} y="22" fill="#94a3b8" fontSize="11" textAnchor="middle">
+        <text x={schedX * 8} y="22" fill="#64748b" fontSize="11" textAnchor="middle">
           Sched {formatIstTime(evaluation.arrivalEstimate.scheduled)}
         </text>
 
@@ -97,23 +97,24 @@ export function UncertaintyTimeline({
           width={Math.max(8, (transferEndX - expX) * 8)}
           height="16"
           rx="4"
-          fill="rgba(56, 189, 248, 0.35)"
-          stroke="#38bdf8"
+          fill="rgba(14, 165, 233, 0.25)"
+          stroke="#0284c7"
           strokeWidth="1.5"
         />
         <text
           x={(expX + (transferEndX - expX) / 2) * 8}
           y="118"
-          fill="#7dd3fc"
+          fill="#0369a1"
           fontSize="11"
+          fontWeight="600"
           textAnchor="middle"
         >
           {transferStation} Walk ({evaluation.transferEstimate.expectedMinutes}m)
         </text>
 
         {/* Expected Arrival dot */}
-        <circle cx={expX * 8} cy="68" r="6" fill={coneColor} stroke="#08101c" strokeWidth="2" />
-        <text x={expX * 8} y="24" fill="#eef4ff" fontSize="11" fontWeight="700" textAnchor="middle">
+        <circle cx={expX * 8} cy="68" r="6" fill={coneColor} stroke="#ffffff" strokeWidth="2" />
+        <text x={expX * 8} y="24" fill="#0f172a" fontSize="11" fontWeight="700" textAnchor="middle">
           Exp {formatIstTime(evaluation.arrivalEstimate.expected)}
         </text>
 
@@ -127,7 +128,7 @@ export function UncertaintyTimeline({
           strokeWidth="1.5"
           strokeDasharray="2 2"
         />
-        <text x={pessX * 8} y="132" fill="#fda4af" fontSize="10.5" textAnchor="middle">
+        <text x={pessX * 8} y="132" fill="#be123c" fontSize="10.5" fontWeight="600" textAnchor="middle">
           Worst {formatIstTime(evaluation.arrivalEstimate.pessimistic)}
         </text>
 
@@ -137,11 +138,11 @@ export function UncertaintyTimeline({
           y1="20"
           x2={leg2X * 8}
           y2="106"
-          stroke="#22c55e"
+          stroke="#059669"
           strokeWidth="2.5"
         />
-        <circle cx={leg2X * 8} cy="68" r="6" fill="#22c55e" stroke="#08101c" strokeWidth="2" />
-        <text x={leg2X * 8} y="14" fill="#86efac" fontSize="11" fontWeight="700" textAnchor="middle">
+        <circle cx={leg2X * 8} cy="68" r="6" fill="#059669" stroke="#ffffff" strokeWidth="2" />
+        <text x={leg2X * 8} y="14" fill="#047857" fontSize="11" fontWeight="700" textAnchor="middle">
           Leg 2 Dep {formatIstTime(evaluation.leg2Estimate.estimatedDeparture)}
         </text>
       </svg>

@@ -128,7 +128,7 @@ export function JourneyForm({
     <form className="card form-grid" onSubmit={handleSubmit}>
       <h2 className="card-title">
         <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Sparkles size={15} color="#38bdf8" /> Track a 2-Leg Trip
+          <Sparkles size={15} color="#0284c7" /> Track a 2-Leg Trip
         </span>
       </h2>
 
