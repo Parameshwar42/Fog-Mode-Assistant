@@ -69,7 +69,10 @@ export async function routeRequest(
   }
 
   const { service, store, mode } = getService();
-  const cleanPath = path.replace(/\/+$/, '') || '/';
+  let cleanPath = path || '/';
+  while (cleanPath.length > 1 && cleanPath.endsWith('/')) {
+    cleanPath = cleanPath.slice(0, -1);
+  }
 
   try {
     if (method === 'GET') {

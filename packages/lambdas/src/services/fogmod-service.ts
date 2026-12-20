@@ -91,16 +91,7 @@ export class FogModeService {
       decisionHistory: [],
     };
 
-    const evaluation = evaluateConnection(journey, nowIso);
-    journey.alertState = evaluation.nextState;
-    journey.latestEvaluation = evaluation;
-
-    if (evaluation.shouldNotifySns) {
-      await this.dispatchSnsAndRecord(journey, evaluation, nowIso);
-    } else {
-      this.recordDecision(journey, evaluation, nowIso);
-    }
-
+    await this.evaluateAndApply(journey, nowIso);
     return this.store.createJourney(journey);
   }
 
@@ -174,18 +165,7 @@ export class FogModeService {
       }
 
       journey.telemetryHistory = [observation, ...journey.telemetryHistory].slice(0, 30);
-      journey.updatedAt = nowIso;
-
-      const evaluation = evaluateConnection(journey, nowIso);
-      journey.alertState = evaluation.nextState;
-      journey.latestEvaluation = evaluation;
-
-      if (evaluation.shouldNotifySns) {
-        await this.dispatchSnsAndRecord(journey, evaluation, nowIso);
-      } else {
-        this.recordDecision(journey, evaluation, nowIso);
-      }
-
+      await this.evaluateAndApply(journey, nowIso);
       await this.store.updateJourney(journey);
       updated.push(journey);
     }
@@ -200,17 +180,7 @@ export class FogModeService {
     const journey = await this.store.getJourney(journeyId);
     if (!journey) return null;
 
-    const evaluation = evaluateConnection(journey, nowIso);
-    journey.alertState = evaluation.nextState;
-    journey.latestEvaluation = evaluation;
-    journey.updatedAt = nowIso;
-
-    if (evaluation.shouldNotifySns) {
-      await this.dispatchSnsAndRecord(journey, evaluation, nowIso);
-    } else {
-      this.recordDecision(journey, evaluation, nowIso);
-    }
-
+    await this.evaluateAndApply(journey, nowIso);
     return this.store.updateJourney(journey);
   }
 
@@ -224,18 +194,10 @@ export class FogModeService {
     const updatedJourneys: Journey[] = [];
 
     for (const journey of active) {
-      const evaluation = evaluateConnection(journey, nowIso);
-      journey.alertState = evaluation.nextState;
-      journey.latestEvaluation = evaluation;
-      journey.updatedAt = nowIso;
-
+      const evaluation = await this.evaluateAndApply(journey, nowIso);
       if (evaluation.shouldNotifySns) {
-        await this.dispatchSnsAndRecord(journey, evaluation, nowIso);
         alertsSent++;
-      } else {
-        this.recordDecision(journey, evaluation, nowIso);
       }
-
       await this.store.updateJourney(journey);
       updatedJourneys.push(journey);
     }
@@ -245,6 +207,21 @@ export class FogModeService {
       alertsSent,
       journeys: updatedJourneys,
     };
+  }
+
+  private async evaluateAndApply(journey: Journey, nowIso: string): Promise<RiskEvaluation> {
+    const evaluation = evaluateConnection(journey, nowIso);
+    journey.alertState = evaluation.nextState;
+    journey.latestEvaluation = evaluation;
+    journey.updatedAt = nowIso;
+
+    if (evaluation.shouldNotifySns) {
+      await this.dispatchSnsAndRecord(journey, evaluation, nowIso);
+    } else {
+      this.recordDecision(journey, evaluation, nowIso);
+    }
+
+    return evaluation;
   }
 
   async simulateScenario(

@@ -40,8 +40,28 @@ export interface CreateJourneyPayload {
   initialDelayMinutes: number;
 }
 
+function sanitizeApiBase(baseUrl: string): string {
+  const parsed = new URL(baseUrl.trim());
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('API URL must use http or https');
+  }
+  const host = parsed.hostname.toLowerCase();
+  const allowedHost =
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host.endsWith('.amazonaws.com');
+  if (!allowedHost) {
+    throw new Error('API URL host must be localhost or an AWS API Gateway domain');
+  }
+  let pathname = parsed.pathname;
+  while (pathname.endsWith('/')) {
+    pathname = pathname.slice(0, -1);
+  }
+  return `${parsed.origin}${pathname}`;
+}
+
 async function request<T>(baseUrl: string, path: string, init?: RequestInit): Promise<T> {
-  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const cleanBase = sanitizeApiBase(baseUrl);
   const res = await fetch(`${cleanBase}${path}`, {
     ...init,
     headers: {

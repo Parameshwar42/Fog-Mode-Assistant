@@ -1,6 +1,7 @@
 node_modules/
 dist/
 build/
+bundle/
 cdk.out/
 .env
 .env.local
